@@ -34,17 +34,26 @@ void app_alarm_init(void)
     s_fan_saved = 0u;
 }
 
-/* 报警时自动排风，解除后恢复用户原来的开关状态 */
+/* 报警时自动排风；报警期间持续强制开着（用户手动关掉也会马上再打开，
+   安全优先），解除后恢复用户原来的开关状态 */
 static void fan_interlock(app_dust_level_t lv)
 {
-    if (lv == APP_DUST_LEVEL_ALARM && s_fan_latched == 0u)
+    if (lv == APP_DUST_LEVEL_ALARM)
     {
-        s_fan_saved = (uint8_t)((app_relay_mode() >> (FAN_CHANNEL - 1u)) & 1u);
-        app_relay_set_channel(FAN_CHANNEL, 1u);
-        s_fan_latched = 1u;
-        dbg_printf("alarm: fan CH%u forced ON\r\n", (unsigned)FAN_CHANNEL);
+        if (s_fan_latched == 0u)
+        {
+            s_fan_saved = (uint8_t)((app_relay_mode() >> (FAN_CHANNEL - 1u)) & 1u);
+            s_fan_latched = 1u;
+            dbg_printf("alarm: fan CH%u forced ON\r\n", (unsigned)FAN_CHANNEL);
+        }
+
+        /* 每个 tick 重新确认：期间被手动关掉也立刻拉回来 */
+        if (((app_relay_mode() >> (FAN_CHANNEL - 1u)) & 1u) == 0u)
+        {
+            app_relay_set_channel(FAN_CHANNEL, 1u);
+        }
     }
-    else if (lv != APP_DUST_LEVEL_ALARM && s_fan_latched != 0u)
+    else if (s_fan_latched != 0u)
     {
         app_relay_set_channel(FAN_CHANNEL, s_fan_saved);
         s_fan_latched = 0u;

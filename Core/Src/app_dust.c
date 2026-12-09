@@ -15,7 +15,7 @@
 
 #define DUST_WIN_LEN       21u       /* 中位数窗口，抑制气流毛刺与 LED 开关引起的接地反弹 */
 #define DUST_ALARM_COUNT   3u        /* 连续 3 次超阈值才进 ALARM */
-#define DUST_RELEASE_MS    30000u    /* 低于解除线持续 30 s 才解除 */
+#define DUST_RELEASE_MS    10000u    /* 低于解除线持续 10 s 才解除（原来 30 s，演示时像卡死） */
 #define DUST_RELEASE_PCT   80u       /* 解除线 = 阈值的 80% */
 
 /* 本工程的裁剪版 CMSIS 头里没有 ADC_CR2_CAL，按 RM0090 补上（bit17） */
