@@ -222,7 +222,10 @@ dust              → raw/VO/PM 有数值，LV=NORMAL
 
 ---
 
-## 6. 如果你想在 CubeMX 里把蜂鸣器配成 PF8（推荐）
+## 6. 蜂鸣器 PF8 在 CubeMX 里的配置（已于 2026-12-09 完成）
+
+**当前状态**：CubeMX 里已删除 PC8、新增 PF8（Label = `BEEP`），
+生成后 `main.h` 为 `BEEP_Pin = GPIO_PIN_8` / `BEEP_GPIO_Port = GPIOF`，与硬件一致。
 
 这样 `main.h` 里会有 `BEEP_Pin = GPIO_PIN_8` / `BEEP_GPIO_Port = GPIOF`，
 和实际硬件一致，便于阅读。
@@ -232,3 +235,59 @@ dust              → raw/VO/PM 有数值，LV=NORMAL
   和 `main.h` 的 `BEEP_Pin` / `BEEP_GPIO_Port` **是不同名字，不会冲突**
 - 配不配都能工作，只是文档一致性更好
 - 如果配了，记得把 PC8 的 GPIO_Output 删掉（避免误以为是蜂鸣器）
+
+---
+
+## 7. 重新生成记录（实测归档）
+
+### 2026-12-09 第二次生成：删除 PC8、蜂鸣器改配 PF8
+
+**生成后检查结果（3 处全被破坏，与清单第 3 节一致）**
+
+| 检查项 | 生成后状态 | 恢复动作 |
+|---|---|---|
+| `HAL_SRAM_MODULE_ENABLED` | `/* #define ... */` 被注释 | 取消注释 |
+| `Drivers/.../stm32f4xx_hal_sram.{c,h}` | 文件被删除 | `git checkout -- Drivers/` |
+| `Drivers/.../stm32f4xx_ll_fsmc.{c,h}` | 文件被删除 | 同上 |
+| `CMakeLists.txt` 的 hal_sram.c / ll_fsmc.c | 被移除 | 手工加回 |
+
+**生成结果核对（这次用户配置正确，无需再改）**
+
+```
+main.h : BEEP_Pin = GPIO_PIN_8 / BEEP_GPIO_Port = GPIOF   （PC8 已移除）
+gpio.c : 继电器初值 GPIO_PIN_SET（低电平触发模块 High = 断开）
+app_relay.c : k_relay_pin[] = RELAY1_Pin/RELAY2_Pin/RELAY3_Pin  与生成宏一致
+app_alarm.c : 自带的 PF8 初始化与 BEEP_Pin 同脚，不冲突
+```
+
+**烧录后实测**
+
+| 项目 | 结果 |
+|---|---|
+| LCD | `lcddev 320×480 id=0x5310`，`app_lcd s_ok=1` → FSMC 恢复成功 |
+| 继电器 | `GPIOC ODR PC0/1/2 = 1/1/1`，`s_mode=0x00`（全部断开） |
+| 空闲 | PF8=0、PC9=0 |
+| 报警 | `lv=ALARM`，CH2 吸合 `mode=0x02` |
+| 蜂鸣器 | PF8 采样 207 次 / 跳变 6 次 / **高电平 29%**（设计 200ms响+400ms停 = 33%） |
+| 解除 | `lv=NORMAL`，PF8=0（约 10 s 后自动解除） |
+| 配置 | `s_th=150`、零点 2200mV 均保持 → **CubeMX 不碰 Flash 配置区** |
+
+**结论**：CubeMX 重新生成只会破坏**程序区 + FSMC 驱动**，
+`sector 6/9/10/11` 里的 WiFi 账号、阈值、零点、继电器状态每次都能保住。
+
+### 2026-12-07 第一次生成：修正继电器 Output level
+
+- 用户把 PC0~PC2 的 Output level 从 Low 改成 **High**（低电平触发模块，High 才是断开）
+- 标签由 `RELAY/RELAYC1~C5` 变为 `RELAY1~RELAY6` → `app_relay.c` 引脚表同步改名
+- 同样出现 3 处 FSMC 破坏，恢复方式同上
+
+### 每次生成后的固定动作（三行命令）
+
+```powershell
+cd C:\Users\Lenovo\Desktop\STM32_Study\F407_esp8266
+# ① 打开 HAL_SRAM（手工改 stm32f4xx_hal_conf.h 的注释）
+git checkout -- Drivers/          # ② 恢复 4 个驱动文件
+# ③ 把 hal_sram.c / ll_fsmc.c 加回 cmake/stm32cubemx/CMakeLists.txt
+cmake --build build\Debug
+python -m pyocd flash -t stm32f407zg -f 500k build\Debug\F407_esp8266.elf
+```
