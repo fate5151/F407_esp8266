@@ -11,10 +11,16 @@
 #include "app_relay.h"
 #include "main.h"
 
-/* 都是高电平有效：PC8 拉高导通三极管，PC9 拉高点亮。
-   若实测状态灯是低电平亮，把 LED_ON 电平对调即可 */
-#define BEEP_ON()  HAL_GPIO_WritePin(BEEP_GPIO_Port, BEEP_Pin, GPIO_PIN_SET)
-#define BEEP_OFF() HAL_GPIO_WritePin(BEEP_GPIO_Port, BEEP_Pin, GPIO_PIN_RESET)
+/* 状态灯 PC9 高电平亮。
+   蜂鸣器在探索者 F407 上实际接的是 **PF8**（经 S8550 驱动，高电平响）。
+   工程早期的 CubeMX 配置把它写成了 PC8（那是 SDIO_D0），实测 PC8 无声、
+   PF8 有声，故这里直接按 PF8 初始化，不依赖 CubeMX 生成的 BEEP_Pin 宏，
+   这样重新生成代码也不会被改回去。 */
+#define BEEP_PORT  GPIOF
+#define BEEP_PIN   GPIO_PIN_8
+
+#define BEEP_ON()  HAL_GPIO_WritePin(BEEP_PORT, BEEP_PIN, GPIO_PIN_SET)
+#define BEEP_OFF() HAL_GPIO_WritePin(BEEP_PORT, BEEP_PIN, GPIO_PIN_RESET)
 #define LED_ON()   HAL_GPIO_WritePin(LED2_GPIO_Port, LED2_Pin, GPIO_PIN_SET)
 #define LED_OFF()  HAL_GPIO_WritePin(LED2_GPIO_Port, LED2_Pin, GPIO_PIN_RESET)
 
@@ -26,8 +32,23 @@
 static uint8_t s_fan_latched;       /* 已强制打开过排风扇 */
 static uint8_t s_fan_saved;         /* 强制前的 CH2 状态，解除时恢复 */
 
+/* PF8 在 CubeMX 里没配（生成的是 PC8），这里自己初始化 */
+static void beep_gpio_init(void)
+{
+    GPIO_InitTypeDef g = {0};
+
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+    HAL_GPIO_WritePin(BEEP_PORT, BEEP_PIN, GPIO_PIN_RESET);
+    g.Pin = BEEP_PIN;
+    g.Mode = GPIO_MODE_OUTPUT_PP;
+    g.Pull = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(BEEP_PORT, &g);
+}
+
 void app_alarm_init(void)
 {
+    beep_gpio_init();
     BEEP_OFF();
     LED_OFF();
     s_fan_latched = 0u;
