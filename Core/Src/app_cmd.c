@@ -73,7 +73,7 @@ static void dust_poll_tick(void)
     raw = app_dust_raw();
     mv = (uint32_t)raw * 3300u / 4095u;
     dbg_printf("dust: raw=%4u adc=%4lumV Vo=%4lumV PM=%u %s\r\n",
-               (unsigned)raw, (unsigned long)mv, (unsigned long)(mv * 11u / 10u),
+               (unsigned)raw, (unsigned long)mv, (unsigned long)app_dust_vo_mv(),
                (unsigned)app_dust_pm(),
                app_dust_signal_ok() ? "" : "(no sensor signal)");
 }
@@ -89,6 +89,7 @@ static void cmd_help(void)
               "  th <ug/m3>            dust alarm threshold (10-1000)\r\n"
               "  dust [poll]           show raw ADC / voltage / PM (poll = 10 s)\r\n"
               "  dust led <0|1|2>      force ILED off/on/back-to-PWM (wiring check)\r\n"
+              "  dust zero             capture current VO as clean-air zero point\r\n"
               "  wifiset               open WiFi SSID/PASS editor on the LCD\r\n"
               "  tap <x> <y>           simulate a screen tap (layout debug)\r\n"
               "  ui <0|1>              1 Hz status line on/off\r\n"
@@ -238,7 +239,11 @@ static void cmd_exec(char *line)
     }
     else if (strcmp(argv[0], "dust") == 0)
     {
-        if (argc >= 2u && strcmp(argv[1], "led") == 0)
+        if (argc >= 2u && strcmp(argv[1], "zero") == 0)
+        {
+            app_dust_zero_cal();
+        }
+        else if (argc >= 2u && strcmp(argv[1], "led") == 0)
         {
             /* dust led 1|0|pwm：强制 ILED 常亮/常灭/恢复 PWM，看 AO 是否跟着变 */
             if (argc < 3u || !app_parse_u16(argv[2], &v) || v > 2u)
@@ -263,13 +268,12 @@ static void cmd_exec(char *line)
             uint32_t mv = (uint32_t)raw * 3300u / 4095u;
 
             dbg_printf("DUST raw=%u adc=%lumV Vo=%lumV PM=%u TH=%u LV=%s\r\n",
-                       (unsigned)raw, (unsigned long)mv, (unsigned long)(mv * 11u / 10u),
+                       (unsigned)raw, (unsigned long)mv, (unsigned long)app_dust_vo_mv(),
                        (unsigned)app_dust_pm(), (unsigned)app_dust_threshold(),
                        app_dust_level_name(app_dust_level()));
             if (!app_dust_signal_ok())
             {
-                dbg_printf("dust: no signal (raw < %u for > %u s) - check VCC/GND/ILED/AO\r\n",
-                           (unsigned)APP_DUST_NOSIG_RAW,
+                dbg_printf("dust: no signal (raw at ADC rail for > %u s) - check VCC/GND/ILED/AO\r\n",
                            (unsigned)(APP_DUST_NOSIG_MS / 1000u));
             }
         }

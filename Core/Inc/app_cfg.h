@@ -34,6 +34,10 @@ uint8_t app_cfg_load_th(uint16_t *th);
    返回：0 = 写入失败，1 = 已写入，2 = 内容相同未写入 */
 uint8_t app_cfg_save_th(uint16_t th);
 
+/* 粉尘无尘零点（mV，一般 900 左右，可现场校准） */
+uint8_t app_cfg_load_vo_zero(uint16_t *mv);
+uint8_t app_cfg_save_vo_zero(uint16_t mv);
+
 #ifdef __cplusplus
 }
 #endif

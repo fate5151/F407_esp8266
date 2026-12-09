@@ -16,9 +16,14 @@ extern "C" {
 
 #define APP_DUST_TH_DEFAULT 150u   /* 默认报警阈值 ug/m3 */
 
-/* 无信号判据：正常工作、无尘时 Vo≈0.9 V → 分压后 ADC raw≈558。
-   raw 长期低于 APP_DUST_NOSIG_RAW 说明 Vo 根本没输出（没接模块 / LED 坏 / 光路断） */
-#define APP_DUST_NOSIG_RAW  300u
+/* 无尘零点：传感器干净空气时 VO ≈ 900 mV（GP2Y1010 特性曲线） */
+#define APP_DUST_VO_ZERO    900u
+
+/* 无信号判据：本模块是 1:11 分压，无尘时 AOUT ≈ 820/11 ≈ 82 mV → raw ≈ 100。
+   所以正常读数本身就很低，不能用"raw 小"判故障。
+   只有接近 ADC 两端（断线浮空乱跳 / 短路到地或 3.3V）才算无信号 */
+#define APP_DUST_RAW_MIN    12u
+#define APP_DUST_RAW_MAX    4080u
 #define APP_DUST_NOSIG_MS   10000u
 
 typedef enum
@@ -43,8 +48,15 @@ uint16_t app_dust_pm(void);          /* 中位数换算后的浓度 ug/m3 */
 uint16_t app_dust_raw(void);         /* 最近一次 ADC 原始值 */
 app_dust_level_t app_dust_level(void);
 
-/* 1 = 传感器有正常信号；0 = raw 长时间低于下限（未接 / LED 或光路损坏） */
+/* 1 = 传感器有正常信号；0 = raw 长时间贴着 ADC 两端（未接 / 短路） */
 uint8_t app_dust_signal_ok(void);
+
+/* 还原后的传感器原始输出 VO(mV)，调试用 */
+uint16_t app_dust_vo_mv(void);
+
+/* 无尘零点校准：在干净空气里调用一次，把当前 VO 当零点并存 Flash */
+void app_dust_zero_cal(void);
+uint16_t app_dust_vo_zero(void);
 
 uint16_t app_dust_threshold(void);
 void app_dust_set_threshold(uint16_t th);

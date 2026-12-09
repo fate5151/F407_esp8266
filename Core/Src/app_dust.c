@@ -13,7 +13,7 @@
 #include "main.h"
 #include "tim.h"
 
-#define DUST_WIN_LEN       9u        /* 中位数窗口，抑制气流毛刺 */
+#define DUST_WIN_LEN       21u       /* 中位数窗口，抑制气流毛刺与 LED 开关引起的接地反弹 */
 #define DUST_ALARM_COUNT   3u        /* 连续 3 次超阈值才进 ALARM */
 #define DUST_RELEASE_MS    30000u    /* 低于解除线持续 30 s 才解除 */
 #define DUST_RELEASE_PCT   80u       /* 解除线 = 阈值的 80% */
@@ -36,6 +36,7 @@ static uint32_t s_last_tick;
 
 static uint32_t s_low_ms;        /* raw 连续低于下限的累计时间 */
 static uint8_t  s_nosig;         /* 1 = 传感器无信号 */
+static uint16_t s_vo_zero = APP_DUST_VO_ZERO;   /* 无尘零点（可校准，存 Flash） */
 
 /* 9 点中位数：窗口很小，插入排序足够 */
 static uint16_t median_push(uint16_t v)
@@ -71,9 +72,10 @@ static uint16_t median_push(uint16_t v)
     return t[s_win_n / 2u];
 }
 
-/* 转接板分压：VO ─ R6(1K) ─ AOUT ─ R10(10K) ─ GND，
-   所以 AOUT = VO × 10/11，反推 VO = AOUT × 11/10 = AOUT × 1.1。
-   （官方例程注释写"乘 11"，实际应是 11/10，乘 11 会大 10 倍）
+/* 转接板分压比是 1:11（不是 10/11），实测 AO↔GND ≈ 59.9 kΩ 可证：
+     10/11 分压（1k+10k）该是 ~0.9 kΩ，只有 1/11 分压（约 60k + 600k）才是 ~55 kΩ。
+   所以还原传感器输出要乘 11 —— 商家例程的 "11 倍还原" 是对的。
+   验算：实测 raw≈100 → AOUT≈81 mV → VO≈886 mV ≈ 无尘零点 900 mV → PM=0 ✓
 
    浓度按 GP2Y1010 特性曲线拟合：
      曲线点 (0 mg/m3, 0.9 V)、(0.2 mg/m3, 2.0 V)
@@ -83,14 +85,48 @@ static uint16_t median_push(uint16_t v)
 static uint16_t raw_to_pm(uint16_t raw)
 {
     uint32_t mv = (uint32_t)raw * 3300u / 4095u;   /* AOUT 引脚电压 mV */
-    uint32_t vo = mv * 11u / 10u;                  /* 还原传感器 VO */
+    uint32_t vo = mv * 11u;                        /* 1:11 分压，还原传感器 VO */
 
-    if (vo <= 900u)
+    if (vo > 3300u)                                /* GP2Y 输出上限就 3.3 V */
+    {
+        vo = 3300u;
+    }
+    if (vo <= (uint32_t)s_vo_zero)                 /* 无尘零点（可校准） */
     {
         return 0u;
     }
 
-    return (uint16_t)((vo - 900u) * 18u / 100u);   /* × 0.18 */
+    return (uint16_t)((vo - (uint32_t)s_vo_zero) * 18u / 100u);   /* × 0.18 */
+}
+
+/* 用当前读数当零点：在真正干净的空气里执行一次，之后 PM 就从这里起算 */
+void app_dust_zero_cal(void)
+{
+    uint16_t vo = app_dust_vo_mv();
+
+    if (vo < 200u || vo > 3200u)
+    {
+        dbg_printf("dust: zero point %u mV looks wrong, ignored\r\n", (unsigned)vo);
+        return;
+    }
+
+    s_vo_zero = vo;
+    (void)app_cfg_save_vo_zero(vo);
+    dbg_printf("dust: zero set to %u mV (saved)\r\n", (unsigned)vo);
+}
+
+uint16_t app_dust_vo_zero(void)
+{
+    return s_vo_zero;
+}
+
+/* 给串口/调试用：把 raw 还原成传感器原始输出 VO(mV) */
+uint16_t app_dust_vo_mv(void)
+{
+    uint32_t mv = (uint32_t)s_raw * 3300u / 4095u;
+    uint32_t vo = mv * 11u;
+
+    return (uint16_t)((vo > 3300u) ? 3300u : vo);
 }
 
 static void level_update(uint16_t pm, uint32_t dt_ms)
@@ -193,10 +229,15 @@ void app_dust_init(void)
     /* 用上次保存的阈值（没有就用默认 150） */
     {
         uint16_t th;
+        uint16_t z;
 
         if (app_cfg_load_th(&th))
         {
             app_dust_set_threshold(th);
+        }
+        if (app_cfg_load_vo_zero(&z))
+        {
+            s_vo_zero = z;
         }
     }
 }
@@ -252,8 +293,9 @@ void app_dust_task(void)
         __HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_OVR);
     }
 
-    /* 传感器信号检测：正常工作下限附近约 raw 558，读不到说明根本没有输出 */
-    if (s_raw < APP_DUST_NOSIG_RAW)
+    /* 传感器信号检测：本模块 1:11 分压，无尘时 raw 只有 ~100（不是故障）。
+       只有贴着 ADC 两端（断线浮空乱跳 / 短路）才判无信号 */
+    if (s_raw < APP_DUST_RAW_MIN || s_raw > APP_DUST_RAW_MAX)
     {
         s_low_ms += dt;
         if (s_low_ms > APP_DUST_NOSIG_MS)       /* 封顶，避免长时间运行后溢出 */

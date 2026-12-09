@@ -211,3 +211,32 @@ uint8_t app_cfg_save_th(uint16_t th)
     c.sum = cfg_sum(&c);
     return (cfg_store(&c) != 0u) ? 1u : 0u;
 }
+
+/* 无尘零点借用配置结构里的 rsv 字段，不改变 sizeof，旧数据仍能用。
+   它不参与校验和计算，所以即使损坏也只会让零点偏差，不影响 WiFi 账号 */
+uint8_t app_cfg_load_vo_zero(uint16_t *mv)
+{
+    cfg_t c;
+
+    if (mv == NULL || cfg_read(&c) == 0u || c.rsv < 200u || c.rsv > 3200u)
+    {
+        return 0u;
+    }
+
+    *mv = c.rsv;
+    return 1u;
+}
+
+uint8_t app_cfg_save_vo_zero(uint16_t mv)
+{
+    cfg_t c;
+
+    cfg_fill(&c);
+    if (c.rsv == mv)
+    {
+        return 2u;
+    }
+
+    c.rsv = mv;
+    return (cfg_store(&c) != 0u) ? 1u : 0u;
+}
