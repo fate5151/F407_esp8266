@@ -57,6 +57,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define BEEP_Pin GPIO_PIN_8
+#define BEEP_GPIO_Port GPIOF
 #define LED0_Pin GPIO_PIN_9
 #define LED0_GPIO_Port GPIOF
 #define LED1_Pin GPIO_PIN_10
@@ -73,8 +75,6 @@ void Error_Handler(void);
 #define RELAY5_GPIO_Port GPIOC
 #define RELAY6_Pin GPIO_PIN_5
 #define RELAY6_GPIO_Port GPIOC
-#define BEEP_Pin GPIO_PIN_8
-#define BEEP_GPIO_Port GPIOC
 #define LED2_Pin GPIO_PIN_9
 #define LED2_GPIO_Port GPIOC
 
